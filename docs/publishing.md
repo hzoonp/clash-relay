@@ -14,6 +14,36 @@ Every publish-capable run remains bound to the exact validated SHA. Any qualific
 
 If an explicitly or automatically published final candidate is already active, publication is idempotent: production bytes stay unchanged and the previous-release pointer is not rotated.
 
+### Read-only release acceptance (existing deployment)
+
+In Actions → Generate, validate, and publish → Run workflow, select `main`,
+set `production_preflight=true` and leave `publish=false`. Supply
+`CLOUDFLARE_KV_READ_TOKEN` as a separate Actions secret scoped to Workers KV
+**Read** for the target account, without write permission. The namespaced lookup
+uses the existing account/namespace variables. The writer token is not passed
+to a preflight and is never a fallback when the read token is missing.
+A missing read token, missing live baseline, mismatched validated SHA, conflicting
+inputs or failed gate prevents a successful preflight. Both inputs false retain
+ordinary dry-run semantics; it does not test the live baseline.
+
+Acceptance requires `publication_status=preflight`, `release_phase=verified`,
+`promotion_guard=passed` and `mihomo_matrix=passed`. Preflight consumes current
+subscriptions/probes and reads the live baseline; it does not write release,
+history, cache or metrics KV. Separate tokens can yield cold cache fingerprints:
+a green preflight checks the current candidate, not a guarantee of a later release.
+
+### Evidence after an ambiguous write
+
+The failed Actions run summary and sanitized diagnostic retain only allowlisted
+reconciliation evidence (checkpoint, recovery scope, baseline-known flag and
+SHA-256 identifiers), subject to GitHub run retention. `runner_local_only` is
+**not** a durable copy of private candidate bytes and does not certify remote
+state. `remote_commit_verified` means the read-only comparison verified the
+commit. An unconfirmed baseline or missing ID never means "first release".
+Use [the reconciliation runbook](production-cutover.md) for a fresh, read-only
+comparison; if immutable objects cannot be verified, keep the result unknown.
+Never upload candidate/previous YAML or the recovery directory as artifacts.
+
 ## Secret masking and privacy
 
 `CLASH_RELAY_SUBSCRIPTIONS` is one structured GitHub Secret that maps logical `secret_name` values to private URLs. The production adapter masks resolved URLs before fetch begins. No real URL is written to tracked YAML, generated candidate YAML, public summaries, or GitHub release assets.

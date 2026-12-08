@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import runpy
 import urllib.parse
 from pathlib import Path
 
@@ -20,6 +21,20 @@ from clash_relay.browsing_qualification import (
     load_browsing_probe_spec,
 )
 from clash_relay.errors import ValidationError
+
+
+def test_standalone_cli_rejects_ineffective_worker_flag(repo_root: Path, capsys) -> None:
+    build_parser = runpy.run_path(str(repo_root / "scripts" / "qualify_browsing.py"))[
+        "build_parser"
+    ]
+    parser = build_parser()
+    assert "Mihomo schedules member probes internally" in parser.format_help()
+    with pytest.raises(SystemExit) as exc:
+        parser.parse_args(
+            ["--candidate", "c", "--policies", "p", "--mihomo-bin", "m", "--workers", "2"]
+        )
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --workers 2" in capsys.readouterr().err
 
 
 def test_probe_aliases_share_only_identical_source_and_transport() -> None:

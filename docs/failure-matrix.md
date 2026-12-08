@@ -100,3 +100,18 @@ Degradation is not permission escalation. A source admitted only for `browsing` 
 ## Privacy invariant
 
 Public logs, proof, release manifest, doctor output, failure categories, metrics, and SLO summaries may contain aggregate counts, hashes, stage names, durations, and bounded status values. They must not contain subscription URLs, node names, node servers, ports, credentials, Cloudflare tokens, private probe data, raw child stderr, or generated configuration bytes.
+
+### Reading subscription and browsing failures
+
+Source admission publishes only public source IDs, validated counts and static reason codes.
+HTTP 401 and 403 are reported as `http_unauthorized` and `http_forbidden`; 429 is
+`http_rate_limited`, other 4xx responses are `http_client_error`, and 5xx responses are
+`http_server_error`. These describe the HTTP response, **not** its underlying cause.
+Historical reports can still contain `http_error`. No URL, response body or HTTP reason phrase
+is included. On early failure only the sources already processed are reported; a null usable-node
+total means deduplication had not completed.
+
+For `qualification_stage=browsing_rewrite`, inspect `qualification_diagnostics.rewrite_step`:
+`general_web`, `browsing_groups`, or `history_preference`. A known failure may also include
+a static `rewrite_reason`. An unknown cause is not logged as free text. Neither field changes
+the retry policy or the promotion thresholds; an HTTP failure is not proof of a rewrite cause.

@@ -164,7 +164,6 @@ def run_browsing_qualification(
     candidate: Path,
     policies: Path,
     mihomo_bin: Path,
-    workers: int = 12,
     attempts: int = 3,
     required_successes: int = 2,
     history: Path | None = None,
@@ -176,6 +175,7 @@ def run_browsing_qualification(
     diagnostics: dict[str, object] = {}
     transport_diagnostics: dict[str, object] = {}
     failure_stage = "setup"
+    rewrite_step: str | None = None
     try:
         scheduler_policy = load_scheduler_policy(policies)
         attempts = scheduler_policy.browsing.attempts if scheduler_policy.declared else attempts
@@ -196,7 +196,6 @@ def run_browsing_qualification(
             mihomo_bin,
             candidate,
             probe,
-            workers=workers,
             attempts=attempts,
             required_successes=required_successes,
             diagnostics=diagnostics,
@@ -279,6 +278,7 @@ def run_browsing_qualification(
         # Narrow/remove shared-General web regions first; the following
         # controlled browsing rewrite validates the complete candidate once
         # both web surfaces have removed their empty regional groups.
+        rewrite_step = "general_web"
         web_general_report = rewrite_web_general_qualified_candidate(
             candidate,
             qualified_names=qualified,
@@ -286,8 +286,10 @@ def run_browsing_qualification(
             preferred_names=preferred,
             validate_candidate=False,
         )
+        rewrite_step = "browsing_groups"
         report = rewrite_hardened_browsing_qualified_candidate(candidate, qualified, stable)
         if history_inputs is not None:
+            rewrite_step = "history_preference"
             preference_groups = apply_browsing_history_preference(
                 candidate,
                 preferred_names=preferred,
@@ -339,6 +341,8 @@ def run_browsing_qualification(
             **report,
         }
     except ClashRelayError as exc:
+        if failure_stage == "browsing_rewrite" and rewrite_step is not None:
+            diagnostics["rewrite_step"] = rewrite_step
         failure = classify_browsing_stage_failure(
             stage=failure_stage,
             message=str(exc),

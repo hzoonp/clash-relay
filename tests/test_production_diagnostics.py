@@ -491,3 +491,58 @@ def test_unknown_candidate_validation_stage_is_not_reflected_verbatim() -> None:
 def test_unknown_exception_never_serializes_exception_text() -> None:
     error = RuntimeError("credential=super-secret")
     assert safe_failure_diagnostic(error) == {"status": "failed", "category": "unknown"}
+
+
+@pytest.mark.parametrize(
+    ("function_name", "step", "message", "reason"),
+    [
+        (
+            "rewrite_web_general_qualified_candidate",
+            "general_web",
+            "general web qualification retained no general-only node",
+            "general_web_empty",
+        ),
+        (
+            "rewrite_hardened_browsing_qualified_candidate",
+            "browsing_groups",
+            "no browsing region retained a qualified node",
+            "no_qualified_region",
+        ),
+        (
+            "rewrite_hardened_browsing_qualified_candidate",
+            "browsing_groups",
+            "internal error: https://private.invalid/fictional-endpoint",
+            None,
+        ),
+    ],
+)
+def test_rewrite_failure_exposes_only_local_step_and_enum(
+    monkeypatch, tmp_path, repo_root, function_name, step, message, reason
+):
+    from clash_relay import browsing_application as app
+
+    candidate = tmp_path / "candidate.yaml"
+    candidate.write_text(
+        "proxy-providers: {cr_browsing_jp: {payload: [{name: fictional}]}}\nproxy-groups: []\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(app, "probe_browsing_nodes", lambda *a, **kw: (set(), set()))
+    monkeypatch.setattr(app, "rewrite_web_general_qualified_candidate", lambda *a, **kw: {})
+
+    def reject(*args, **kwargs):
+        raise ValidationError(message)
+
+    monkeypatch.setattr(app, function_name, reject)
+    with pytest.raises(QualificationStageRejected) as err:
+        app.run_browsing_qualification(
+            candidate=candidate,
+            policies=repo_root / "policies.yaml",
+            mihomo_bin=tmp_path / "unused",
+        )
+    report = safe_failure_diagnostic(err.value)
+    assert report["qualification_stage"] == "browsing_rewrite"
+    safe = {"rewrite_step": step}
+    if reason is not None:
+        safe["rewrite_reason"] = reason
+    assert report["qualification_diagnostics"] == safe
+    assert "private" not in repr(report)

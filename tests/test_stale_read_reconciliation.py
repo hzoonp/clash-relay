@@ -476,6 +476,12 @@ def _drive_run(
         "clash_relay.production_application._publisher",
         lambda **kwargs: store.factory(kwargs["key_name"]),
     )
+    # This suite models release KV in memory. Failure SLO persistence uses its
+    # own transport; it must not contact the public API with fixture credentials.
+    monkeypatch.setattr(
+        "clash_relay.production_observability._persist_operational_slo",
+        lambda **_kwargs: {"status": "fixture"},
+    )
     pipeline = ProductionPipeline(paths, publish=True)
     monkeypatch.setattr(pipeline, "_generate", lambda: {"status": "passed"})
     monkeypatch.setattr(pipeline, "_load_derived_state", lambda project_arg: None)

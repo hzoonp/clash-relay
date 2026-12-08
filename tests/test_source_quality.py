@@ -69,7 +69,7 @@ def test_source_quality_is_aggregate_only_and_tracks_survival() -> None:
                         }
                     ],
                 },
-                "cr_browsing_jp": {
+                "cr_browsing_uk": {
                     "type": "inline",
                     "payload": [
                         {
@@ -103,7 +103,7 @@ def test_source_quality_is_aggregate_only_and_tracks_survival() -> None:
         "trojan": 1,
         "vless": 1,
     }
-    assert report["aggregate"]["final_region_distribution"] == {"jp": 1, "us": 1}
+    assert report["aggregate"]["final_region_distribution"] == {"uk": 1, "us": 1}
     assert report["aggregate"]["qualification_removed_by_protocol"] == {"vless": 1}
     assert report["aggregate"]["qualification_removed_by_region"] == {"us": 1}
     assert report["aggregate"]["browsing_latency"] == {

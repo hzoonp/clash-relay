@@ -49,3 +49,20 @@ Record aggregate outcomes only: client, mode, network class, check ID, pass/fail
 Do not commit subscription URLs, node names, proxy servers, ports, credentials, generated production configuration, or screenshots containing those values.
 
 Repository automation owns static and Mihomo-core evidence. This matrix owns real-client evidence. A GitHub Runner success must never be substituted for a missing FlClash/network result.
+
+## Interpreting a slow web request
+
+Record the profile revision, client/core version, mode, connection rule and target
+**group** for the same test before/after selection. A request matching ProxyLite uses
+the hidden General-only `网页通用自动` group, not the public `网页浏览` selector.
+Changing the latter is not expected to change a ProxyLite connection. Do not loosen
+download or SUB_1 isolation to work around this distinction.
+
+On Windows repeat in System Proxy and TUN, making a fresh connection each time.
+Check DNS resolution, connect/TLS and time to first byte separately where the
+client exposes them. Record unavailable timings as unavailable, not zero. A proxied
+client may only time its connection to a local proxy; this does not measure upstream
+DNS or TLS. Keep only coarse timing buckets, the rule category and policy group;
+do not publish connection logs, hosts, endpoints or URLs. Windows runner process
+tests exercise lifecycle code, not a FlClash installation, network takeover or
+a successful DNS hijack.

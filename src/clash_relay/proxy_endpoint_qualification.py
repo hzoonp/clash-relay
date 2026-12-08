@@ -21,6 +21,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from .browsing_regions import qualification_metric_region
 from .classify import proxy_fingerprint
 from .errors import ValidationError
 from .network_address_policy import is_global_address
@@ -30,7 +31,6 @@ _TCP_TYPES = frozenset(
     {"ss", "ssr", "vmess", "vless", "trojan", "http", "socks5", "snell", "anytls", "ssh", "mieru"}
 )
 _UDP_NATIVE_TYPES = frozenset({"hysteria", "hysteria2", "tuic", "wireguard", "masque"})
-_REGIONS = frozenset({"hk", "tw", "sg", "jp", "us", "kr", "other"})
 _ATTEMPTS = 3
 _ADMISSION_QUORUM = 1
 _CONNECT_TIMEOUT = 1.5
@@ -69,7 +69,7 @@ def _failure_category(error: OSError) -> str:
 
 
 def _probe_tcp(server: str, port: int) -> tuple[bool, str, int]:
-    """Bounded-retry TCP probe: (admitted, last_failure_category, successes).
+    """Bounded-retry TCP probe: (admitted, aggregate_failure_category, successes).
 
     ``successes`` counts *attempts* in which at least one resolved address
     connected — a multi-address hostname never turns one attempt into several
@@ -94,8 +94,11 @@ def _probe_tcp(server: str, port: int) -> tuple[bool, str, int]:
         public.append(marker)
     if not public:
         return False, "non_public_address", 0
+    # A bounded attempt can leave some addresses untried. Canonical order
+    # keeps DNS round-robin permutations from changing the set we sample.
+    public.sort()
     successes = 0
-    category = "connect_failure"
+    failures: set[str] = set()
     for _ in range(_ATTEMPTS):
         attempt_succeeded = False
         # One attempt carries a total time budget: many resolved addresses
@@ -104,6 +107,8 @@ def _probe_tcp(server: str, port: int) -> tuple[bool, str, int]:
         for family, sockaddr in public:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                # Unexamined addresses preclude a definitive hard failure.
+                failures.add("connect_timeout")
                 break
             try:
                 with socket.socket(family, socket.SOCK_STREAM) as connection:
@@ -112,11 +117,18 @@ def _probe_tcp(server: str, port: int) -> tuple[bool, str, int]:
                 attempt_succeeded = True
                 break  # one reachable address ends this attempt
             except OSError as exc:
-                category = _failure_category(exc)
+                failures.add(_failure_category(exc))
         if attempt_succeeded:
             successes += 1
     admitted = successes >= _ADMISSION_QUORUM
-    return admitted, ("answered" if admitted else category), successes
+    if admitted:
+        return True, "answered", successes
+    # A single timeout is inconclusive even if another address or attempt
+    # was refused. Consistently hard failures stay quarantined; preserve a
+    # specific reason only when all observed hard failures agree.
+    if "connect_timeout" in failures:
+        return False, "connect_timeout", 0
+    return False, failures.pop() if len(failures) == 1 else "connect_failure", 0
 
 
 def _admission_tier(successes: int) -> str:
@@ -132,11 +144,6 @@ def _source(name: object) -> str:
     if source is None:
         raise ValidationError("endpoint qualification found an invalid runtime source name")
     return source
-
-
-def _region(provider_name: str) -> str:
-    suffix = provider_name.rsplit("_", 1)[-1].lower()
-    return suffix if suffix in _REGIONS else "other"
 
 
 def quarantine_unreachable_tcp_endpoints(
@@ -255,7 +262,7 @@ def quarantine_unreachable_tcp_endpoints(
             unique_quarantined.add((source, proxy_fingerprint(proxy)))
             quarantined_endpoints.add((str(server), str(port)))
             by_source[source] += 1
-            by_region[_region(str(provider_name))] += 1
+            by_region[qualification_metric_region(str(provider_name))] += 1
             by_protocol[str(kind)] += 1
             by_failure_category[failure_category] += 1
             by_source_failure_category.setdefault(source, Counter())[failure_category] += 1

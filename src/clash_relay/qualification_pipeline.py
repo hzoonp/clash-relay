@@ -12,12 +12,12 @@ from typing import Any
 
 from .ai_application import run_ai_qualification
 from .browsing_application import run_browsing_qualification
+from .browsing_regions import qualification_metric_region
 from .carrier_qualification import run_carrier_qualification
 from .classify import proxy_fingerprint
 from .errors import ValidationError
 from .policy_document import load_policy_document
 from .proxy_endpoint_qualification import (
-    _region,
     _source,
     accelerate_client_health_checks,
     cap_endpoint_reserve_pools,
@@ -194,7 +194,7 @@ def _entry_inventory(document: dict[str, Any]) -> dict[str, dict[str, str]]:
         payload = provider.get("payload") if isinstance(provider, dict) else None
         if not isinstance(payload, list):
             continue
-        region = _region(str(provider_name))
+        region = qualification_metric_region(str(provider_name))
         for proxy in payload:
             if not isinstance(proxy, dict):
                 continue
@@ -601,7 +601,6 @@ def run_qualification_pipeline(
                 candidate=browsing,
                 policies=qualification_policies,
                 mihomo_bin=mihomo_bin,
-                workers=workers,
                 history=history,
                 history_key=history_key,
                 next_history=next_history,

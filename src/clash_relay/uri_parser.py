@@ -121,6 +121,12 @@ def _bool(query: dict[str, list[str]], key: str, default: bool = False) -> bool:
     return value in {"1", "true", "yes", "on"}
 
 
+# Stable client fingerprints supported by both pinned Mihomo versions.
+_VLESS_TLS_FINGERPRINTS = frozenset(
+    {"chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized"}
+)
+
+
 def _standard_base(uri: str, proxy_type: str) -> tuple[Any, dict[str, list[str]], dict[str, Any]]:
     parsed = urlsplit(uri)
     if parsed.path not in {"", "/"}:
@@ -146,6 +152,8 @@ def _standard_base(uri: str, proxy_type: str) -> tuple[Any, dict[str, list[str]]
         "alpn",
         "udp",
     }
+    if proxy_type == "vless":
+        common_parameters.add("encryption")
     if set(query) - common_parameters:
         raise SubscriptionError(f"{proxy_type} URI has unsupported URI parameter")
     if any(len(values) != 1 for values in query.values()):
@@ -164,7 +172,19 @@ def _standard_base(uri: str, proxy_type: str) -> tuple[Any, dict[str, list[str]]
         raise SubscriptionError(f"{proxy_type} URI has unsupported transport")
     if network in {"ws", "grpc"} and proxy_type not in {"vless", "trojan"}:
         raise SubscriptionError(f"{proxy_type} URI has unsupported transport")
-    if any(key in query for key in ("pbk", "sid", "fp")) and security != "reality":
+    if "encryption" in query and _single_query(query, "encryption") != "none":
+        raise SubscriptionError(f"{proxy_type} URI has unsupported URI parameter")
+    if (
+        "fp" in query
+        and security != "reality"
+        and not (
+            proxy_type == "vless"
+            and security == "tls"
+            and _single_query(query, "fp") in _VLESS_TLS_FINGERPRINTS
+        )
+    ):
+        raise SubscriptionError(f"{proxy_type} URI has unsupported TLS setting")
+    if any(key in query for key in ("pbk", "sid")) and security != "reality":
         raise SubscriptionError(f"{proxy_type} URI has unsupported TLS setting")
     if "flow" in query and proxy_type != "vless":
         raise SubscriptionError(f"{proxy_type} URI has unsupported transport")
@@ -224,6 +244,8 @@ def _apply_standard_options(proxy: dict[str, Any], query: dict[str, list[str]]) 
             "short-id": query.get("sid", [""])[0],
         }
         proxy["client-fingerprint"] = query.get("fp", ["chrome"])[0]
+    elif "fp" in query:
+        proxy["client-fingerprint"] = _single_query(query, "fp")
     flow = query.get("flow", [""])[0]
     if flow:
         proxy["flow"] = flow

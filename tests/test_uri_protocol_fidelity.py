@@ -89,3 +89,39 @@ def test_sip002_unknown_plugin_option_is_rejected() -> None:
             "ss://aes-256-gcm:pass@ss.invalid.example:8388"
             "?plugin=obfs-local%3Bobfs%3Dhttp%3Bobfs-host%3Dcdn.invalid.example%3Bunknown%3Dx"
         )
+
+
+def test_vless_explicit_none_encryption_is_semantically_identical():
+    uri = "vless://00000000-0000-4000-8000-000000000001@fixture.invalid:443?security=tls"
+    baseline = parse_subscription(uri).proxies[0]
+    assert parse_subscription(uri + "&encryption=none").proxies[0] == baseline
+    assert parse_subscription(uri + "&encryption=none&fp=chrome").proxies[0] == {
+        **baseline,
+        "client-fingerprint": "chrome",
+    }
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "security=tls&fp=unrecognized",
+        "security=tls&fp=",
+        "security=none&fp=chrome",
+        "security=tls&encryption=aes",
+        "security=tls&encryption=",
+        "security=tls&encryption=none&encryption=none",
+        "security=tls&sid=01",
+        "security=tls&fp=chrome&fp=firefox",
+        "security=tls&other=ignored",
+    ],
+)
+def test_vless_unsupported_encryption_or_fingerprint_is_not_silently_dropped(query):
+    with pytest.raises(SubscriptionError):
+        parse_subscription(
+            "vless://00000000-0000-4000-8000-000000000001@fixture.invalid:443?" + query
+        )
+
+
+def test_other_protocol_does_not_inherit_vless_encryption_option():
+    with pytest.raises(SubscriptionError, match="unsupported_uri_parameter"):
+        parse_subscription("trojan://example@fixture.invalid:443?security=tls&encryption=none")

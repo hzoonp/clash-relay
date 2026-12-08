@@ -34,13 +34,13 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from .browsing_regions import qualification_metric_region
 from .classify import proxy_fingerprint
 from .dns_wire import ANSWER_CATEGORIES, probe_doh
 from .errors import ValidationError
 from .network_address_policy import is_global_address
 from .runtime_names import parse_runtime_source_name
 
-_REGIONS = frozenset({"hk", "tw", "sg", "jp", "us", "kr", "other"})
 _DNS_CONFIRMED_CATEGORIES = frozenset({"nxdomain", "no_answer"})
 _MIN_AGREEING_NEGATIVES = 2
 _MAX_HOST_WORKERS = 8
@@ -153,11 +153,6 @@ def _source(name: object) -> str:
     if source is None:
         raise ValidationError("proxy hostname qualification found an invalid runtime source name")
     return source
-
-
-def _region(provider_name: str) -> str:
-    suffix = provider_name.rsplit("_", 1)[-1].lower()
-    return suffix if suffix in _REGIONS else "other"
 
 
 def _empty_report() -> dict[str, Any]:
@@ -294,12 +289,13 @@ def quarantine_unresolvable_proxy_hosts(
             counts["quarantined"] += 1
             source = _source(proxy.get("name"))
             by_source[source] += 1
-            by_region[_region(str(provider_name))] += 1
+            region = qualification_metric_region(str(provider_name))
+            by_region[region] += 1
             by_protocol[protocol] += 1
             by_failure_category[failure_category] += 1
             by_source_failure_category.setdefault(source, Counter())[failure_category] += 1
             key: _UniqueKey = (source, proxy_fingerprint(proxy))
-            unique_quarantined.setdefault(key, (_region(str(provider_name)), failure_category))
+            unique_quarantined.setdefault(key, (region, failure_category))
             quarantined_hostnames.add(server)
         if not kept:
             raise ValidationError("proxy hostname qualification would empty a provider")

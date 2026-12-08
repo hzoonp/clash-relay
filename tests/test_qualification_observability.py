@@ -99,6 +99,18 @@ def test_aggregate_projection_is_private_and_deterministic(status, source, syste
         assert secret not in markdown
 
 
+def test_region_projection_retains_uk_but_rejects_unknown_labels() -> None:
+    private = _private_summary()
+    row = private["removed_by_stage"]["browsing"]
+    row["by_region"] = {"uk": 1}
+    assert safe_qualification_observability(private)["removed_by_stage"]["browsing"][
+        "by_region"
+    ] == {"uk": 1}
+    row["by_region"] = {"untrusted-label": 1}
+    with pytest.raises(ValidationError, match="label"):
+        safe_qualification_observability(private)
+
+
 def test_projection_rejects_identity_bearing_labels() -> None:
     private = _private_summary()
     private["sources_fully_removed"][0]["source"] = "secret.example.invalid"

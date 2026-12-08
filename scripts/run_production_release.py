@@ -20,6 +20,7 @@ from clash_relay.production_lifecycle import ProductionLifecyclePaths, Productio
 from clash_relay.production_lifecycle_result import ProductionLifecycleResult
 from clash_relay.production_preflight import ProductionPreflightPipeline
 from clash_relay.publication_decision import resolve_publication_decision
+from clash_relay.recovery_evidence import append_recovery_evidence, recovery_evidence
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -74,7 +75,16 @@ def main(argv: list[str] | None = None) -> int:
             ),
         )
         publish = decision.should_publish
-        _enforce_validated_ci_sha(publish=publish)
+        _enforce_validated_ci_sha(publish=publish or preflight)
+        if preflight and os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+            if (
+                os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+                or os.environ.get("GITHUB_REF") != "refs/heads/main"
+                or os.environ.get("CLASH_RELAY_MANUAL_PUBLISH", "").lower() == "true"
+            ):
+                raise ValidationError("CI preflight requires a read-only manual dispatch on main")
+            if not os.environ.get("CLOUDFLARE_API_TOKEN", "").strip():
+                raise ValidationError("CI preflight requires the dedicated KV read token")
         pipeline = (
             ProductionPreflightPipeline(
                 ProductionLifecyclePaths.canonical(args.root),
@@ -96,6 +106,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except (OSError, ClashRelayError) as exc:
         diagnostic = safe_failure_diagnostic(exc)
+        evidence = recovery_evidence(diagnostic)
+        if evidence is not None:
+            diagnostic["recovery_evidence"] = evidence
+            append_recovery_evidence(evidence, os.environ.get("GITHUB_STEP_SUMMARY"))
         if publish:
             persist_failure_diagnostic(root=args.root, diagnostic=diagnostic, env=os.environ)
         print(json.dumps(diagnostic, ensure_ascii=False, sort_keys=True), file=sys.stderr)

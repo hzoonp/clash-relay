@@ -1,5 +1,7 @@
 """Project-specific errors with safe, human-readable messages."""
 
+from typing import Any
+
 
 class ClashRelayError(Exception):
     """Base class for expected project failures."""
@@ -27,6 +29,8 @@ class UnsafeSubscriptionError(SubscriptionError):
 
 class GenerationError(ClashRelayError):
     """A deterministic candidate could not be generated."""
+
+    source_admission_report: dict[str, Any] | None = None
 
 
 class ValidationError(ClashRelayError):

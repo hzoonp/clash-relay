@@ -6,6 +6,7 @@ import re
 
 BROWSING_PROVIDER_PREFIX = "cr_browsing_"
 DEFAULT_BROWSING_REGIONS = ("US", "SG", "JP", "TW", "KR", "HK", "UK", "OTHER")
+QUALIFICATION_METRIC_REGIONS = frozenset(region.lower() for region in DEFAULT_BROWSING_REGIONS)
 REGION_LABELS = {
     "US": "美国",
     "SG": "新加坡",
@@ -18,6 +19,12 @@ REGION_LABELS = {
 }
 _REGION_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _RUNTIME_SCOPE_RE = re.compile(r"^\[BROWSING:([A-Z][A-Z0-9_]*)\]\s")
+
+
+def qualification_metric_region(provider_name: str) -> str:
+    """Resolve a provider suffix without exposing unknown labels in diagnostics."""
+    code = provider_name.rsplit("_", 1)[-1].lower()
+    return code if code in QUALIFICATION_METRIC_REGIONS else "other"
 
 
 def normalize_region(region: str) -> str:

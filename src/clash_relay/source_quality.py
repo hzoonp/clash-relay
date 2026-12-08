@@ -6,6 +6,7 @@ import math
 from collections import Counter
 from typing import Any
 
+from .browsing_regions import QUALIFICATION_METRIC_REGIONS
 from .errors import ValidationError
 from .qualification_observability import safe_qualification_observability
 from .runtime_names import valid_source_id
@@ -31,7 +32,6 @@ _SAFE_PROTOCOLS = frozenset(
         "unknown",
     }
 )
-_SAFE_REGIONS = frozenset({"hk", "tw", "sg", "jp", "us", "kr", "other"})
 _SAFE_STATUSES = frozenset({"ok", "failed", "unknown"})
 _SAFE_STAGES = frozenset(
     {"hostname", "endpoint", "browsing", "transport", "ai", "service_hardening", "final"}
@@ -132,7 +132,7 @@ def _final_runtime_dimensions(candidate: dict[str, Any]) -> tuple[dict[str, int]
             return
         protocol = proxy_type if proxy_type in _SAFE_PROTOCOLS else "unknown"
         protocols.setdefault(protocol, set()).add(name)
-        if region in _SAFE_REGIONS:
+        if region in QUALIFICATION_METRIC_REGIONS:
             regions.setdefault(str(region), set()).add(name)
 
     top_level = candidate.get("proxies")
@@ -146,7 +146,7 @@ def _final_runtime_dimensions(candidate: dict[str, Any]) -> tuple[dict[str, int]
             region = None
             if isinstance(provider_name, str):
                 suffix = provider_name.rsplit("_", 1)[-1].lower()
-                if suffix in _SAFE_REGIONS:
+                if suffix in QUALIFICATION_METRIC_REGIONS:
                     region = suffix
             if not isinstance(provider, dict):
                 continue

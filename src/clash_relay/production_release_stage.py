@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .config_loader import ProjectDefinition
-from .errors import ValidationError
+from .errors import CandidateValidationStageError, PublicationError, ValidationError
 from .mihomo_matrix_application import validate_mihomo_matrix
 from .production_application import (
     fetch_current_production_config,
@@ -91,9 +91,11 @@ def run_release_candidate_stage(
             baseline = fetch_current_production_config(
                 project=project,
                 output=paths.baseline,
-                allow_missing=True,
+                allow_missing=not preflight,
                 env=env,
             )
+        except PublicationError as exc:
+            raise CandidateValidationStageError("release_baseline") from exc
         except ValidationError as exc:
             _tag_validation_stage(exc, "release_baseline")
             raise

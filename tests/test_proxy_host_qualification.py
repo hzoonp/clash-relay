@@ -99,20 +99,24 @@ def test_one_unresolvable_hostname_can_contain_two_logical_nodes(monkeypatch) ->
     assert report["by_source"] == {"provider_a": 2}
 
 
-def test_unresolved_hostname_is_quarantined_without_emptying_provider(monkeypatch) -> None:
+@pytest.mark.parametrize("region", ["jp", "uk"])
+def test_unresolved_hostname_is_quarantined_without_emptying_provider(monkeypatch, region) -> None:
     probed = _patch_probes(
         monkeypatch, [(False, "nxdomain"), (False, "nxdomain"), (False, "nxdomain")]
     )
     candidate = _candidate()
+    providers = candidate["proxy-providers"]
+    provider = f"cr_browsing_{region}"
+    providers[provider] = providers.pop("cr_browsing_jp")
     report = quarantine_unresolvable_proxy_hosts(candidate)
 
     assert report["quarantined"] == 1
     assert report["ip_literal_nodes"] == 1
-    assert [node["name"] for node in candidate["proxy-providers"]["cr_browsing_jp"]["payload"]] == [
+    assert [node["name"] for node in providers[provider]["payload"]] == [
         "[BROWSING:JP] provider_a/ip #0000000000"
     ]
     assert report["by_source"] == {"provider_a": 1}
-    assert report["by_region"] == {"jp": 1}
+    assert report["by_region"] == {region: 1}
     assert report["by_protocol"] == {"trojan": 1}
     assert report["by_failure_category"] == {"nxdomain": 1}
     assert "broken.example" not in repr(report)

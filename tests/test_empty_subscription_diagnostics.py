@@ -23,3 +23,31 @@ def test_empty_subscription_failure_reason_distinguishes_cases() -> None:
     assert _empty_subscription_failure_reason(empty) == "empty_subscription"
     assert _empty_subscription_failure_reason(unsupported) == "all_unsupported_types"
     assert _empty_subscription_failure_reason(mixed) == "mixed_invalid_proxies"
+
+
+def test_all_declared_empty_reasons_survive_public_report_and_private_values_do_not():
+    from clash_relay.source_admission import (
+        EMPTY_REASON_BY_INVALID_REASON,
+        sanitize_source_admission_report,
+    )
+
+    reasons = list(EMPTY_REASON_BY_INVALID_REASON.values())
+    rows = [{"id": "fixture", "status": "failed", "failure_reason": reason} for reason in reasons]
+    rows += [
+        {
+            "id": "fixture",
+            "status": ["PRIVATE_SENTINEL"],
+            "failure_reason": ["PRIVATE_SENTINEL"],
+            "nodes": "PRIVATE_SENTINEL",
+            "error": "PRIVATE_SENTINEL",
+            "max_node_multiplier": "PRIVATE_SENTINEL",
+        },
+        {"id": "https://PRIVATE_SENTINEL.invalid/url", "status": "failed"},
+    ]
+    safe = sanitize_source_admission_report(
+        {"subscriptions": rows, "usable_nodes": "PRIVATE_SENTINEL"}
+    )
+    assert [row.get("failure_reason") for row in safe["subscriptions"]] == [*reasons, None]
+    assert safe["subscriptions"][-1] == {"id": "fixture"}
+    assert safe["usable_nodes"] is None
+    assert "PRIVATE_SENTINEL" not in repr(safe)

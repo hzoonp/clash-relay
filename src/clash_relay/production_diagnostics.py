@@ -26,6 +26,7 @@ from .errors import (
 )
 from .qualification_reliability import QualificationStageRejected
 from .runtime_names import valid_source_id
+from .source_admission import sanitize_source_admission_report
 
 
 class ProductionFailureCategory(StrEnum):
@@ -91,55 +92,6 @@ _SAFE_AI_PROBE_REASONS = frozenset(
     }
 )
 _SAFE_AI_SERVICES = frozenset({"openai", "claude", "gemini"})
-_SAFE_SOURCE_FAILURE_CATEGORIES = frozenset(
-    {
-        "subscription_fetch",
-        "subscription_admission",
-        "subscription_parse",
-        "io_failure",
-    }
-)
-_SAFE_EMPTY_PAYLOAD_SHAPES = frozenset(
-    {
-        "empty_text",
-        "yaml_empty_list",
-        "yaml_empty_proxies",
-        "remote_provider_only",
-        "yaml_empty_inventory",
-    }
-)
-_SAFE_SOURCE_FAILURE_REASONS = frozenset(
-    {
-        "http_error",
-        "tls_error",
-        "timeout",
-        "dns_error",
-        "invalid_url",
-        "destination_rejected",
-        "size_limit",
-        "payload_encoding",
-        "io_error",
-        "transport_error",
-        "unsafe_payload",
-        "no_usable_proxies",
-        "parse_error",
-        "invalid_value",
-        "empty_subscription",
-        "mixed_invalid_proxies",
-        "all_invalid_entries",
-        "all_invalid_fields",
-        "all_invalid_names",
-        "all_missing_types",
-        "all_unsupported_types",
-        "all_invalid_servers",
-        "all_invalid_ports",
-        "all_private_hosts",
-        "all_missing_required_fields",
-        "all_malformed_options",
-        "all_unsupported_values",
-        "all_other_invalid",
-    }
-)
 _SAFE_CANDIDATE_VALIDATION_STAGES = frozenset(
     {
         "production_pre_audit",
@@ -258,6 +210,25 @@ def _safe_qualification_diagnostics(
     if not isinstance(diagnostics, Mapping):
         return None
     result: dict[str, Any] = {}
+    if error.stage == "browsing_rewrite":
+        step = diagnostics.get("rewrite_step")
+        if isinstance(step, str) and step in {
+            "general_web",
+            "browsing_groups",
+            "history_preference",
+        }:
+            result["rewrite_step"] = step
+        cause = error.__cause__
+        if type(cause) is ValidationError:
+            # Only return finite enum values. Dynamic exceptions can include node/group names.
+            known = {
+                "general web qualification retained no general-only node": "general_web_empty",
+                "no browsing region retained a qualified node": "no_qualified_region",
+                "candidate contains no browsing providers": "missing_browsing_providers",
+                "hardened browsing route groups are missing": "missing_route_groups",
+            }
+            if (reason := known.get(str(cause))) is not None:
+                result["rewrite_reason"] = reason
     isolation = diagnostics.get("core_rejection_isolation")
     if isolation in _SAFE_CORE_REJECTION_ISOLATIONS:
         result["core_rejection_isolation"] = isolation
@@ -288,49 +259,6 @@ def _safe_promotion_guard_report(error: BaseException) -> dict[str, Any] | None:
         return None
     keys = ("status", "reason", "candidate", "baseline", "ratios", "thresholds", "violations")
     return {key: report.get(key) for key in keys}
-
-
-def sanitize_source_admission_report(report: Mapping[str, Any]) -> dict[str, Any] | None:
-    subscriptions = report.get("subscriptions")
-    if not isinstance(subscriptions, list):
-        return None
-    safe_rows: list[dict[str, Any]] = []
-    allowed = {
-        "id",
-        "status",
-        "input_nodes",
-        "parsed_valid_nodes",
-        "skipped_invalid_nodes",
-        "post_name_filter_nodes",
-        "filtered_by_name",
-        "post_multiplier_filter_nodes",
-        "filtered_over_multiplier",
-        "post_dedup_nodes",
-        "nodes",
-        "max_node_multiplier",
-    }
-    for row in subscriptions:
-        if not isinstance(row, Mapping):
-            continue
-        safe_row = {str(key): row.get(key) for key in allowed if key in row}
-        category = row.get("failure_category")
-        if category in _SAFE_SOURCE_FAILURE_CATEGORIES:
-            safe_row["failure_category"] = category
-        reason = row.get("failure_reason")
-        if reason in _SAFE_SOURCE_FAILURE_REASONS:
-            safe_row["failure_reason"] = reason
-        payload_shape = row.get("empty_payload_shape")
-        if payload_shape in _SAFE_EMPTY_PAYLOAD_SHAPES:
-            safe_row["empty_payload_shape"] = payload_shape
-        safe_rows.append(safe_row)
-    return {
-        "successful_subscriptions": report.get("successful_subscriptions"),
-        "parsed_nodes": report.get("parsed_nodes"),
-        "usable_nodes": report.get("usable_nodes"),
-        "name_filtered_nodes": report.get("name_filtered_nodes"),
-        "multiplier_filtered_nodes": report.get("multiplier_filtered_nodes"),
-        "subscriptions": safe_rows,
-    }
 
 
 def _safe_source_admission_report(error: BaseException) -> dict[str, Any] | None:
@@ -452,4 +380,10 @@ def safe_failure_diagnostic(error: BaseException) -> dict[str, Any]:
     elif any(isinstance(item, OSError) for item in chain):
         category = ProductionFailureCategory.IO_FAILURE
 
-    return {"status": "failed", "category": category.value}
+    result: dict[str, Any] = {"status": "failed", "category": category.value}
+    for item in chain:
+        report = _safe_source_admission_report(item)
+        if report is not None:
+            result["source_admission"] = report
+            break
+    return result

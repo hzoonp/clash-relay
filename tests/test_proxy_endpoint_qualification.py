@@ -62,8 +62,10 @@ def _candidate() -> dict:
     }
 
 
+@pytest.mark.parametrize("region", ["jp", "uk"])
 def test_dead_tcp_entry_is_quarantined_while_reachable_and_udp_siblings_survive(
     monkeypatch,
+    region,
 ) -> None:
     seen: list[tuple[str, int]] = []
 
@@ -75,6 +77,9 @@ def test_dead_tcp_entry_is_quarantined_while_reachable_and_udp_siblings_survive(
 
     monkeypatch.setattr("clash_relay.proxy_endpoint_qualification._probe_tcp", probe)
     candidate = _candidate()
+    providers = candidate["proxy-providers"]
+    provider = f"cr_browsing_{region}"
+    providers[provider] = providers.pop("cr_browsing_jp")
     report = quarantine_unreachable_tcp_endpoints(candidate)
 
     assert report["tcp_nodes"] == report["tested"] == 2
@@ -85,12 +90,12 @@ def test_dead_tcp_entry_is_quarantined_while_reachable_and_udp_siblings_survive(
     assert report["robust_endpoints"] == 1
     assert report["reserve_endpoints"] == 0
     assert len(seen) == 2 and all(server != "udp.example" for server, _ in seen)
-    assert [row["type"] for row in candidate["proxy-providers"]["cr_browsing_jp"]["payload"]] == [
+    assert [row["type"] for row in providers[provider]["payload"]] == [
         "trojan",
         "hysteria2",
     ]
     assert report["by_source"] == {"sub_2": 1}
-    assert report["by_region"] == {"jp": 1}
+    assert report["by_region"] == {region: 1}
     assert report["by_protocol"] == {"vless": 1}
     assert report["by_failure_category"] == {"connection_refused": 1}
     assert report["by_source_failure_category"] == {"sub_2": {"connection_refused": 1}}
@@ -364,6 +369,33 @@ def test_multi_address_hostname_partial_attempt_success_is_reserve(monkeypatch) 
     # Attempts 1 and 3 succeed (each via at least one address); attempt 2 fails.
     assert (admitted, successes) == (True, 2)
     assert _admission_tier(successes) == "reserve"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("timeout_index", [0, 1])
+def test_mixed_failures_keep_timeout_evidence_across_addresses_and_attempts(
+    monkeypatch, reverse, timeout_index
+) -> None:
+    import socket
+    from unittest.mock import MagicMock
+
+    endpoints = [("93.184.216.34", 443), ("93.184.216.35", 443)]
+    ordered = endpoints[::-1] if reverse else endpoints
+    records = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", addr) for addr in ordered]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_kw: records)
+    mock = MagicMock()
+    monkeypatch.setattr(socket, "socket", mock)
+    seen = []
+
+    def fail(target):
+        seen.append(target)
+        if target == endpoints[timeout_index] and seen.count(target) == 1:
+            raise TimeoutError
+        raise ConnectionRefusedError
+
+    mock.return_value.__enter__.return_value.connect.side_effect = fail
+    assert _probe_tcp("mixed.invalid", 443) == (False, "connect_timeout", 0)
+    assert len(seen) == 6
 
 
 def test_multi_address_attempt_budget_stops_extra_addresses(monkeypatch) -> None:

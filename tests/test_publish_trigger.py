@@ -63,13 +63,13 @@ def test_push_runs_full_code_validation_without_production_secrets() -> None:
     text = WORKFLOW.read_text()
     assert "github.event_name != 'push'" in text
     assert "CLASH_RELAY_PRODUCTION_PREFLIGHT" not in text
-    assert "--production-preflight" not in text
+    assert "inputs.production_preflight == true && '--production-preflight'" in text
     assert "export CLASH_RELAY_MANUAL_PUBLISH=true" not in text
 
 
 def test_workflow_is_a_thin_adapter_to_one_production_entrypoint() -> None:
     text = WORKFLOW.read_text()
-    assert len(text.splitlines()) < 90
+    assert len(text.splitlines()) < 100
     assert text.count("python scripts/run_production_release.py") == 1
     assert "python scripts/publish_scheduler_observation.py" not in text
     assert "Resolve publication mode" not in text
@@ -110,7 +110,11 @@ def test_individual_subscription_urls_are_masked_before_pipeline() -> None:
 def test_secrets_are_scoped_to_the_single_private_production_entrypoint() -> None:
     text = WORKFLOW.read_text()
     assert text.count("CLASH_RELAY_SUBSCRIPTIONS: ${{ secrets.CLASH_RELAY_SUBSCRIPTIONS }}") == 2
-    assert text.count("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}") == 1
+    # Select the secret NAME, not a truthy secret value (no writer fallback).
+    assert (
+        "secrets[inputs.production_preflight == true && 'CLOUDFLARE_KV_READ_TOKEN' || 'CLOUDFLARE_API_TOKEN']"
+        in text
+    )
     assert text.count("CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}") == 1
     assert (
         text.count("CLOUDFLARE_KV_NAMESPACE_TITLE: ${{ vars.CLOUDFLARE_KV_NAMESPACE_TITLE }}") == 1

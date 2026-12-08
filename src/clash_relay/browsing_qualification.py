@@ -36,7 +36,6 @@ BROWSING_POOL_ID = "browsing"
 _PROBE_GROUP = "__CR_BROWSING_QUALIFICATION"
 _DEFAULT_ATTEMPTS = 3
 _DEFAULT_REQUIRED_SUCCESSES = 2
-_DEFAULT_WORKERS = 12
 _MIN_STABLE_AUTO_NODES = 3
 _RE2_META = frozenset("\\.+*?()|[]{}^$")
 _SAFE_PROXY_TYPES = frozenset(
@@ -626,7 +625,6 @@ def probe_browsing_nodes(
     config_path: Path,
     probe: dict[str, Any],
     *,
-    workers: int = _DEFAULT_WORKERS,
     attempts: int = _DEFAULT_ATTEMPTS,
     required_successes: int = _DEFAULT_REQUIRED_SUCCESSES,
     diagnostics: dict[str, Any] | None = None,
@@ -636,8 +634,6 @@ def probe_browsing_nodes(
         raise ValidationError("browsing qualification attempts must be positive")
     if required_successes < 1 or required_successes > attempts:
         raise ValidationError("browsing qualification required successes are invalid")
-    if workers < 1:
-        raise ValidationError("browsing qualification workers must be positive")
 
     binary = binary.resolve()
     config_path = config_path.resolve()

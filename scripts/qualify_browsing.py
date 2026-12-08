@@ -19,12 +19,12 @@ def _path(value: str) -> Path:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Privately qualify generated browsing nodes before production publication."
+        description="Privately qualify generated browsing nodes before production publication.",
+        epilog="Mihomo schedules member probes internally. This command has no worker limit.",
     )
     parser.add_argument("--candidate", type=_path, required=True)
     parser.add_argument("--policies", type=_path, required=True)
     parser.add_argument("--mihomo-bin", type=_path, required=True)
-    parser.add_argument("--workers", type=int, default=12)
     parser.add_argument("--attempts", type=int, default=3)
     parser.add_argument("--required-successes", type=int, default=2)
     parser.add_argument("--history", type=_path)
@@ -40,7 +40,6 @@ def main(argv: list[str] | None = None) -> int:
             candidate=args.candidate,
             policies=args.policies,
             mihomo_bin=args.mihomo_bin,
-            workers=args.workers,
             attempts=args.attempts,
             required_successes=args.required_successes,
             history=args.history,

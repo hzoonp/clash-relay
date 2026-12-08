@@ -214,7 +214,10 @@ def test_public_production_has_no_sensitive_github_publisher(repo_root: Path) ->
     )
     assert "github.ref == 'refs/heads/main'" in publish
     assert 'publication_gate(project.config, "cloudflare_kv")' in lifecycle
-    assert "CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}" in publish
+    assert (
+        "secrets[inputs.production_preflight == true && 'CLOUDFLARE_KV_READ_TOKEN' || 'CLOUDFLARE_API_TOKEN']"
+        in publish
+    )
     assert "CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}" in publish
     assert "CLOUDFLARE_KV_NAMESPACE_TITLE: ${{ vars.CLOUDFLARE_KV_NAMESPACE_TITLE }}" in publish
     assert "actions/upload-artifact" not in publish

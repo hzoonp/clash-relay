@@ -115,7 +115,6 @@ def test_real_mihomo_browsing_qualification_uses_provider_backed_group_delay(
                 "expected_status": "204",
                 "timeout": 2000,
             },
-            workers=1,
             attempts=3,
             required_successes=2,
             diagnostics=diagnostics,

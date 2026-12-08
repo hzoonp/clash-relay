@@ -8,7 +8,7 @@ def test_canonical_runner_keeps_decision_sha_lifecycle_and_audit_in_order() -> N
     ordered = (
         "decision = resolve_publication_decision(",
         "publish = decision.should_publish",
-        "_enforce_validated_ci_sha(publish=publish)",
+        "_enforce_validated_ci_sha(publish=publish or preflight)",
         "result = ProductionLifecycleResult.from_pipeline(",
         "audit_production_event_result(result, decision)",
         "print(json.dumps(result.as_dict()",

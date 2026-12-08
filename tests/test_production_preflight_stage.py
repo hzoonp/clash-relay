@@ -4,7 +4,8 @@ from typing import Any, cast
 
 import pytest
 
-from clash_relay.errors import ValidationError
+from clash_relay.errors import CandidateValidationStageError, PublicationError, ValidationError
+from clash_relay.production_diagnostics import safe_failure_diagnostic
 from clash_relay.production_release_stage import (
     ReleaseCandidateStagePaths,
     run_release_candidate_stage,
@@ -39,7 +40,7 @@ def test_production_preflight_reads_live_baseline_and_runs_all_gates_without_pub
 
     def fetch(**kwargs):
         calls.append("baseline")
-        assert kwargs["allow_missing"] is True
+        assert kwargs["allow_missing"] is False
         assert kwargs["output"] == paths.baseline
         return {"status": "fetched", "sha256": "baseline"}
 
@@ -89,3 +90,35 @@ def test_publish_and_production_preflight_cannot_be_enabled_together(tmp_path) -
             paths=_paths(tmp_path),
             env={},
         )
+
+
+@pytest.mark.parametrize("preflight", [False, True])
+def test_baseline_transport_failure_stops_before_write(monkeypatch, tmp_path, preflight):
+    def fail_read(**_kwargs):
+        raise PublicationError("private fixture detail")
+
+    def forbid(**_kwargs):
+        pytest.fail("a baseline failure must stop the guard, validation, and writes")
+
+    module = "clash_relay.production_release_stage"
+    monkeypatch.setattr(f"{module}.fetch_current_production_config", fail_read)
+    for operation in (
+        "run_promotion_guard",
+        "validate_mihomo_matrix",
+        "publish_production_release",
+    ):
+        monkeypatch.setattr(f"{module}.{operation}", forbid)
+    with pytest.raises(CandidateValidationStageError) as exc:
+        run_release_candidate_stage(
+            project=_project(),
+            publish=not preflight,
+            preflight=preflight,
+            primary_binary=tmp_path / "unused",
+            paths=_paths(tmp_path),
+            env={},
+        )
+    assert safe_failure_diagnostic(exc.value) == {
+        "status": "failed",
+        "category": "candidate_validation",
+        "validation_stage": "release_baseline",
+    }

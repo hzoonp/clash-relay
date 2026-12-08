@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from .browsing_regions import QUALIFICATION_METRIC_REGIONS
 from .errors import ValidationError
 from .runtime_names import valid_source_id, validate_runtime_source_labels
 
@@ -13,7 +14,7 @@ _STAGES = ("hostname", "endpoint", "browsing", "transport", "ai", "service_harde
 _CATEGORY = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _EVIDENCE_STATUS = {"passed", "failed", "inconclusive"}
 _EVIDENCE_SOURCE = {"live", "cache", "mixed", "none"}
-_REGION = re.compile(r"^(?:hk|tw|sg|jp|us|kr|other)$")
+_REGION = re.compile("|".join(re.escape(code) for code in sorted(QUALIFICATION_METRIC_REGIONS)))
 _PROTOCOL = re.compile(
     r"^(?:ss|ssr|vmess|vless|trojan|http|socks5|snell|hysteria|hysteria2|tuic|anytls|wireguard|ssh|mieru|masque|unknown)$"
 )

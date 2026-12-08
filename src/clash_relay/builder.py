@@ -31,6 +31,11 @@ from .policy_compiler import compile_runtime_graph
 from .production_audit import audit_production_candidate
 from .redact import redact_text
 from .secrets import resolve_subscription_urls
+from .source_admission import (
+    EMPTY_REASON_BY_INVALID_REASON,
+    http_failure_reason,
+    sanitize_source_admission_report,
+)
 from .subscription_parser import ParsedSubscription, parse_subscription
 from .util import dump_yaml, sha256_text
 from .validator import validate_generated_config
@@ -93,8 +98,9 @@ def _exception_chain(error: BaseException) -> tuple[BaseException, ...]:
 
 def _fetch_failure_reason(error: FetchError) -> str:
     chain = _exception_chain(error)
-    if any(isinstance(item, urllib.error.HTTPError) for item in chain):
-        return "http_error"
+    for item in chain:
+        if isinstance(item, urllib.error.HTTPError):
+            return http_failure_reason(item.code)
     if any(isinstance(item, ssl.SSLError) for item in chain):
         return "tls_error"
     if any(isinstance(item, TimeoutError | socket.timeout) for item in chain):
@@ -163,28 +169,6 @@ def _source_failure_diagnostic(error: BaseException) -> dict[str, str]:
     }
 
 
-_EMPTY_SUBSCRIPTION_REASON_BY_INVALID_REASON = {
-    "invalid_entry": "all_invalid_entries",
-    "invalid_fields": "all_invalid_fields",
-    "yaml_control_characters": "all_yaml_control_characters",
-    "invalid_name": "all_invalid_names",
-    "missing_type": "all_missing_types",
-    "unsupported_type": "all_unsupported_types",
-    "invalid_server": "all_invalid_servers",
-    "invalid_port": "all_invalid_ports",
-    "private_host": "all_private_hosts",
-    "missing_required_field": "all_missing_required_fields",
-    "malformed_options": "all_malformed_options",
-    "unsupported_values": "all_unsupported_values",
-    "unknown_uri_scheme": "all_unknown_uri_schemes",
-    "malformed_uri": "all_malformed_uris",
-    "garbage_uri_line": "all_garbage_uri_lines",
-    "invalid_auth": "all_invalid_auth",
-    "unsupported_uri_parameter": "all_unsupported_uri_parameters",
-    "other_invalid": "all_other_invalid",
-}
-
-
 def _empty_subscription_failure_reason(parsed: ParsedSubscription) -> str:
     if parsed.skipped_items <= 0:
         return "empty_subscription"
@@ -196,7 +180,7 @@ def _empty_subscription_failure_reason(parsed: ParsedSubscription) -> str:
     if len(reasons) != 1:
         return "mixed_invalid_proxies"
     reason = next(iter(reasons))
-    return _EMPTY_SUBSCRIPTION_REASON_BY_INVALID_REASON.get(reason, "all_other_invalid")
+    return EMPTY_REASON_BY_INVALID_REASON.get(reason, "all_other_invalid")
 
 
 def _deduplicated_source_counts(nodes: list[Node]) -> dict[str, int]:
@@ -238,6 +222,22 @@ def build_candidate(
     informational_nodes_rejected = 0
     name_filtered_nodes = 0
     multiplier_filtered_nodes = 0
+
+    def admission_error(message: str, *, usable_nodes: int | None = None) -> GenerationError:
+        # Report only sources processed before the gate. Preserve fail-fast semantics.
+        error = GenerationError(message)
+        error.source_admission_report = sanitize_source_admission_report(
+            {
+                "subscriptions": source_reports,
+                "successful_subscriptions": successful,
+                "parsed_nodes": len(nodes),
+                "usable_nodes": usable_nodes if nodes else 0,
+                "name_filtered_nodes": name_filtered_nodes,
+                "multiplier_filtered_nodes": multiplier_filtered_nodes,
+            }
+        )
+        return error
+
     ordered_specs = sorted(enabled_specs, key=lambda item: (item.ingest_order, item.id))
     executor = ThreadPoolExecutor(max_workers=_SUBSCRIPTION_FETCH_WORKERS)
     try:
@@ -276,7 +276,7 @@ def build_candidate(
                         empty_source_report["empty_payload_shape"] = parsed.empty_payload_shape
                     source_reports.append(empty_source_report)
                     if _failure_is_fatal(spec, project):
-                        raise GenerationError(
+                        raise admission_error(
                             f"subscription {spec.id!r} failed: subscription contains no usable proxies"
                         )
                     continue
@@ -330,12 +330,12 @@ def build_candidate(
                     }
                 )
                 if _failure_is_fatal(spec, project):
-                    raise GenerationError(f"subscription {spec.id!r} failed: {safe_error}") from exc
+                    raise admission_error(f"subscription {spec.id!r} failed: {safe_error}") from exc
     finally:
         executor.shutdown(wait=True, cancel_futures=True)
 
     if successful < generation["minimum_successful_subscriptions"]:
-        raise GenerationError(
+        raise admission_error(
             "successful subscriptions are below generation.minimum_successful_subscriptions"
         )
     deduplicated, duplicate_count = deduplicate_nodes(nodes, generation["duplicate_policy"])
@@ -347,7 +347,9 @@ def build_candidate(
                 0,
             )
     if len(deduplicated) < generation["minimum_usable_nodes"]:
-        raise GenerationError("usable nodes are below generation.minimum_usable_nodes")
+        raise admission_error(
+            "usable nodes are below generation.minimum_usable_nodes", usable_nodes=len(deduplicated)
+        )
 
     external_rule_providers, external_rules, acl_report = load_acl4ssr_rules(
         project.acl4ssr,
